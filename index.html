@@ -1521,20 +1521,54 @@
   const NOTICE_72HR = ['croissants', 'pain-au-chocolat'];
 
   const discountCodes = {
-    'HERO50':    { percent: 50, label: 'Military / First Responder (50% off plain loaves & bagels)' },
-    'SENIOR50':  { percent: 50, label: 'Senior Discount (50% off plain loaves & bagels)' },
-    'FRIENDS50': { percent: 50, label: 'Friends & Family (50% off plain loaves & bagels)' },
-    'LEGENDS50': { percent: 50, label: 'Legends Morgan Farms (50% off plain loaves & bagels)' },
+    'HERO50':    { type: 'percent', percent: 50, label: 'Military / First Responder (50% off plain loaves & bagels)' },
+    'SENIOR50':  { type: 'percent', percent: 50, label: 'Senior Discount (50% off plain loaves & bagels)' },
+    'FRIENDS50': { type: 'percent', percent: 50, label: 'Friends & Family (50% off plain loaves & bagels)' },
+    'LEGENDS50': { type: 'percent', percent: 50, label: 'Legends Morgan Farms (50% off plain loaves & bagels)' },
+    // ---- HOLIDAY FREE LOAF ----
+    // Takes the price of ONE whole sourdough loaf (daily bake or pre-order) off the order.
+    // expires = last day the code works (inclusive, YYYY-MM-DD). Set to null for no end date.
+    'XMAS26':    { type: 'free-loaf', expires: '2027-01-31', label: 'Holiday Gift (1 free Sourdough Loaf — Whole)' },
   };
   let activeDiscount = null;
+
+  // Items the 50% codes apply to
+  const PERCENT_DISCOUNT_ITEMS = ['whole', 'whole-preorder', 'half', 'bagels-plain', 'bagels-everything', 'bagels-salt'];
+  // Items the free-loaf code can be redeemed on (one loaf only)
+  const FREE_LOAF_ITEMS = ['whole', 'whole-preorder'];
+
+  function isCodeExpired(entry) {
+    if (!entry.expires) return false;
+    return toDateString(bakeryNow().today) > entry.expires;
+  }
+
+  // One place to work out the discount, so the cart and the submitted order always match
+  function computeSavings() {
+    if (!activeDiscount) return 0;
+    if (activeDiscount.type === 'free-loaf') {
+      const id = FREE_LOAF_ITEMS.find(i => cart[i] > 0);
+      return id ? prices[id] : 0;
+    }
+    let discountableSubtotal = 0;
+    for (const id of PERCENT_DISCOUNT_ITEMS) {
+      if (cart[id] > 0) discountableSubtotal += cart[id] * prices[id];
+    }
+    return Math.round(discountableSubtotal * activeDiscount.percent / 100 * 100) / 100;
+  }
 
   function applyDiscount() {
     const input = document.getElementById('discount-code');
     const msg = document.getElementById('discount-msg');
     const code = input.value.trim().toUpperCase();
-    if (discountCodes[code]) {
+    if (discountCodes[code] && isCodeExpired(discountCodes[code])) {
+      activeDiscount = null;
+      msg.textContent = 'Sorry, that code has expired.';
+      msg.className = 'discount-msg error';
+    } else if (discountCodes[code]) {
       activeDiscount = { code, ...discountCodes[code] };
-      msg.textContent = '✓ ' + discountCodes[code].label;
+      msg.textContent = discountCodes[code].type === 'free-loaf'
+        ? '✓ Happy holidays! One whole sourdough loaf is on me. Add a Sourdough Loaf — Whole (today\'s bake or pre-order) to your cart to redeem.'
+        : '✓ ' + discountCodes[code].label;
       msg.className = 'discount-msg success';
       input.disabled = true;
     } else {
@@ -1637,19 +1671,21 @@
       }
     }
 
-    const discountableItems = ['whole', 'whole-preorder', 'half', 'bagels-plain', 'bagels-everything', 'bagels-salt'];
     let total = subtotal;
     if (activeDiscount && hasItems) {
-      let discountableSubtotal = 0;
-      for (const id of discountableItems) {
-        if (cart[id] > 0) discountableSubtotal += cart[id] * prices[id];
-      }
-      const savings = Math.round(discountableSubtotal * activeDiscount.percent / 100 * 100) / 100;
+      const savings = computeSavings();
       total = subtotal - savings;
-      html += `<div class="cart-discount">
-        <span>${activeDiscount.label}</span>
-        <span>−$${savings.toFixed(2)}</span>
-      </div>`;
+      if (activeDiscount.type === 'free-loaf' && savings === 0) {
+        html += `<div class="cart-discount">
+          <span>Free loaf code applied — add a Sourdough Loaf — Whole to redeem</span>
+          <span>$0.00</span>
+        </div>`;
+      } else {
+        html += `<div class="cart-discount">
+          <span>${activeDiscount.label}</span>
+          <span>−$${savings.toFixed(2)}</span>
+        </div>`;
+      }
     }
 
     linesEl.innerHTML = html;
@@ -1767,14 +1803,13 @@ for (let i = 0; i <= maxLookahead && added < targetDates; i++) {
     let finalTotal = total;
     let discountText = 'None';
     if (activeDiscount) {
-      const discountableItems = ['whole', 'whole-preorder', 'half', 'bagels-plain', 'bagels-everything', 'bagels-salt'];
-      let discountableSubtotal = 0;
-      for (const id of discountableItems) {
-        if (cart[id] > 0) discountableSubtotal += cart[id] * prices[id];
-      }
-      const savings = Math.round(discountableSubtotal * activeDiscount.percent / 100 * 100) / 100;
+      const savings = computeSavings();
       finalTotal = total - savings;
-      discountText = `${activeDiscount.code} (${activeDiscount.percent}% off ${activeDiscount.label})`;
+      discountText = activeDiscount.type === 'free-loaf'
+        ? (savings > 0
+            ? `${activeDiscount.code} (1 free whole sourdough loaf, −$${savings.toFixed(2)})`
+            : `${activeDiscount.code} (free loaf code entered, but no whole loaf in the order)`)
+        : `${activeDiscount.code} (${activeDiscount.percent}% off ${activeDiscount.label})`;
     }
 
 
@@ -1816,4 +1851,4 @@ for (let i = 0; i <= maxLookahead && added < targetDates; i++) {
   }
 </script>
 </body>
-</html>af
+</html>
