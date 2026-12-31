@@ -721,6 +721,16 @@
   .pickup-info p:last-child { margin-bottom: 0; }
   .pickup-info strong { color: var(--ink); }
 
+  /* Same-day pickup box (shown when a daily bake is in the cart) */
+  .today-pickup {
+    border: 1.5px solid var(--success);
+    background: var(--success-bg);
+    padding: 16px 20px;
+    font-size: 16px;
+    line-height: 1.6;
+  }
+  .today-pickup strong { display: block; font-size: 18px; color: var(--success); }
+
   .discount-section { margin-bottom: 24px; }
 
   .discount-banner {
@@ -1030,13 +1040,13 @@
 
   <div class="order-notice">
     <strong>Today's Fresh Bakes</strong> (yellow box above, when available) can be picked up the <strong>same day</strong> — no advance notice needed.<br>
-    <strong>Everything else — Pre-orders:</strong> Order by <strong>4 PM Eastern</strong>. Bagels can be ready the next day, breads need 2 days (order Monday by 4 PM, pick up Wednesday), and croissants and pain au chocolat need 3 days, but they are worth the wait! Orders placed after 4 PM count as the next day's orders.
+    <strong>Everything else — Pre-orders:</strong> Order by <strong>4 PM Eastern</strong>. Breads and bagels can be ready the next day (order Monday by 4 PM, pick up Tuesday), and croissants and pain au chocolat need 3 days, but they are worth the wait! Orders placed after 4 PM count as the next day's orders.
     Everything is baked fresh to order — pre-ordering guarantees your product!
   </div>
 
   <div class="menu-category first">
     <h3 class="menu-category-title">Loaves</h3>
-    <p class="menu-category-note">Pre-orders: order by 4 PM ET, ready 2 days later</p>
+    <p class="menu-category-note">Pre-orders: order by 4 PM ET for next-day pickup</p>
   </div>
   <div class="menu-grid">
 
@@ -1074,6 +1084,7 @@
       </div>
     </div>
 
+    <!-- HALF LOAF: not currently sold. Remove this line and the closing marker below to bring it back.
     <div class="menu-item preorder-item" data-id="half" data-price="7">
       <div class="item-info">
         <div class="item-name">Sourdough Loaf — Half <span class="preorder-label">Pre-Order</span></div>
@@ -1090,6 +1101,7 @@
         </div>
       </div>
     </div>
+    END HALF LOAF -->
 
     <div class="menu-item preorder-item" data-id="rye" data-price="10">
       <div class="item-info">
@@ -1297,7 +1309,7 @@
 
     <div class="discount-section" id="discount-section">
       <div class="discount-banner">
-        I proudly offer <strong>50% off of plain sourdough whole loaves and bagels</strong> for military, first responders, and seniors (65+). Enter your discount code at checkout.<br>
+        I proudly offer <strong>50% off of plain sourdough whole loaves and bagels</strong> for military and first responders. Enter your discount code at checkout.<br>
         <span style="font-size: 13px;">(Discount does not apply to rye, marbled rye, or seeded loaves.)</span>
       </div>
       <p style="font-size: 14px; color: var(--text-secondary); font-style: italic; margin-bottom: 12px;">Don't have a code? DM me on Instagram <a href="https://www.instagram.com/dagelijksbrood_sourdough" target="_blank" style="color: var(--ink);">@dagelijksbrood_sourdough</a> or email <a href="mailto:dagelijksbroodsourdough@gmail.com" style="color: var(--ink);">dagelijksbroodsourdough@gmail.com</a> and I'll get one to you.</p>
@@ -1332,11 +1344,20 @@
     </div>
 
     <div class="form-group">
-      <label class="form-label" for="pickup-date">Preferred Pickup / Meetup Day</label>
+      <div id="today-pickup" style="display:none;" aria-live="polite">
+        <div class="form-label" id="today-pickup-label"></div>
+        <div class="today-pickup">
+          <strong id="today-pickup-date"></strong>
+          <span id="today-pickup-text"></span>
+        </div>
+      </div>
+      <div id="preorder-pickup">
+      <label class="form-label" for="pickup-date" id="pickup-date-label">Preferred Pickup / Meetup Day</label>
       <select class="form-select" id="pickup-date">
         <option value="">Select a day...</option>
       </select>
       <div id="cutoff-note" style="margin-top: 8px; font-size: 14px; font-style: italic; color: var(--text-secondary);"></div>
+      </div>
     </div>
 
     <div class="form-group">
@@ -1523,7 +1544,6 @@
 
   const discountCodes = {
     'HERO50':    { type: 'percent', percent: 50, label: 'Military / First Responder (50% off plain loaves & bagels)' },
-    'SENIOR50':  { type: 'percent', percent: 50, label: 'Senior Discount (50% off plain loaves & bagels)' },
     'FRIENDS50': { type: 'percent', percent: 50, label: 'Friends & Family (50% off plain loaves & bagels)' },
     'LEGENDS50': { type: 'percent', percent: 50, label: 'Legends Morgan Farms (50% off plain loaves & bagels)' },
     // ---- HOLIDAY FREE LOAF ----
@@ -1697,8 +1717,35 @@
     submitBtn.disabled = !hasItems;
   }
 
+  // ---- SAME-DAY PICKUP — daily bakes are always picked up today, so there is
+  // no day to choose. Pre-order items still use the day list below.
+  function cartHasDaily()    { return DAILY_BAKE_ITEMS.some(id => cart[id] > 0); }
+  function cartHasPreorder() { return Object.keys(LEAD_DAYS).some(id => cart[id] > 0); }
+
+  function updatePickupSection() {
+    const daily = cartHasDaily();
+    const preorder = cartHasPreorder();
+    const todayBox = document.getElementById('today-pickup');
+    const preorderBox = document.getElementById('preorder-pickup');
+
+    todayBox.style.display = daily ? 'block' : 'none';
+    todayBox.style.marginBottom = daily && preorder ? '20px' : '0';
+    preorderBox.style.display = daily && !preorder ? 'none' : 'block';
+
+    document.getElementById('today-pickup-label').textContent =
+      preorder ? "Today's Bake" : 'Pickup / Meetup Day';
+    document.getElementById('today-pickup-date').textContent =
+      'Today, ' + bakeryNow().today.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+    document.getElementById('today-pickup-text').textContent = preorder
+      ? "Your daily bake is ready today. Choose a day for your pre-order items below. Want everything in one trip? Tell me in the notes."
+      : "Your daily bake is ready today, so there's no day to choose. I'll text or email you to set a time.";
+    document.getElementById('pickup-date-label').textContent =
+      daily ? 'Pickup / Meetup Day for Pre-Order Items' : 'Preferred Pickup / Meetup Day';
+  }
+
   // ---- PICKUP DATES — smart minimum based on cart, skips blackout dates ----
   function populatePickupDates() {
+    updatePickupSection();
     const select = document.getElementById('pickup-date');
     const prevValue = select.value;
     const earliest = getEarliestPickup();
@@ -1775,7 +1822,10 @@ for (let i = 0; i <= maxLookahead && added < targetDates; i++) {
     if (!Object.values(cart).some(q => q > 0)) return;
 
     // Safety net — should be impossible via the UI, but belt-and-suspenders:
-    const chosenDate = document.getElementById('pickup-date').value;
+    // (a cart with only daily bakes has no day to check, pickup is today)
+    const hasDaily = cartHasDaily();
+    const dailyOnly = hasDaily && !cartHasPreorder();
+    const chosenDate = dailyOnly ? '' : document.getElementById('pickup-date').value;
     if (chosenDate && chosenDate < toDateString(getEarliestPickup())) {
       populatePickupDates();
       alert(`It's now past the ${formatCutoffHour()} ET order cutoff, so that day is no longer available. Please choose a new pickup day.`);
@@ -1799,7 +1849,10 @@ for (let i = 0; i <= maxLookahead && added < targetDates; i++) {
     }
 
     const email = document.getElementById('email').value.trim();
-    const date = document.getElementById('pickup-date').value;
+    const todayText = `TODAY, ${toDateString(bakeryNow().today)}`;
+    const date = dailyOnly ? todayText
+      : hasDaily ? `Daily bake: ${todayText} / Pre-order items: ${chosenDate || 'Not selected'}`
+      : chosenDate;
     const notes = document.getElementById('notes').value.trim();
     let finalTotal = total;
     let discountText = 'None';
